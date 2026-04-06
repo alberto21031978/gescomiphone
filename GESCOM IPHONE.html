@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Commesse">
+    
+    <title>Gestione Commesse</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-color: #0079bf; --sidebar-bg: #005c91; --board-bg: #ebecf0;
+            --card-bg: #ffffff; --text-main: #172b4d; --text-sub: #5e6c84;
+            --btn-add: #5aac44; --btn-danger: #eb5a46; --btn-pdf: #0052cc;
+        }
+
+        body {
+            font-family: '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            margin: 0; padding: 0; color: #333; display: flex; height: 100vh; overflow: hidden;
+            -webkit-tap-highlight-color: transparent; /* Rimuove l'ombra blu al tocco su iOS */
+        }
+
+        /* --- SIDEBAR CLIENTI --- */
+        #sidebar { width: 250px; background-color: var(--sidebar-bg); color: white; display: flex; flex-direction: column; padding: 20px 10px; z-index: 10; flex-shrink: 0; }
+        #sidebar h2 { margin-top: 0; font-size: 18px; text-align: center; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 10px; }
+        .btn-new-client { background-color: transparent; border: 1px dashed white; color: white; padding: 12px; border-radius: 8px; cursor: pointer; margin-bottom: 15px; font-size: 16px; }
+        #clientList { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex-grow: 1; }
+        .client-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; background-color: rgba(0,0,0,0.1); margin-bottom: 5px; border-radius: 8px; font-size: 16px; }
+        .client-item.active { background-color: rgba(255,255,255,0.2); font-weight: bold; border-left: 4px solid white; }
+        .client-name { flex-grow: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .btn-del-client { background: none; border: none; color: #ff9999; font-size: 18px; padding: 0 10px; }
+
+        /* --- AREA PRINCIPALE --- */
+        #main-area { flex-grow: 1; background-color: var(--bg-color); display: flex; flex-direction: column; padding: 20px; overflow: hidden; }
+        #empty-state { display: flex; justify-content: center; align-items: center; height: 100%; color: white; font-size: 20px; text-align: center; flex-direction: column; gap: 15px; }
+        #board-container { display: none; flex-direction: column; height: 100%; }
+
+        header { color: white; margin-bottom: 15px; flex-shrink: 0; }
+        .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px; }
+        
+        .control-panel { background-color: rgba(255, 255, 255, 0.2); padding: 15px; border-radius: 8px; display: flex; gap: 10px; flex-wrap: wrap; }
+        input[type="text"], input[type="date"], textarea { padding: 12px; border-radius: 8px; border: 1px solid #ccc; font-family: inherit; font-size: 16px; /* 16px previene lo zoom su iOS */ }
+        button { padding: 12px 15px; color: white; border: none; border-radius: 8px; font-weight: bold; font-size: 15px; }
+        .btn-add { background-color: var(--btn-add); } .btn-danger { background-color: var(--btn-danger); } .btn-pdf { background-color: var(--btn-pdf); }
+
+        /* --- BACHECA KANBAN --- */
+        .board-wrapper { flex-grow: 1; overflow-y: hidden; }
+        .board { display: flex; gap: 15px; overflow-x: auto; overflow-y: hidden; height: 100%; padding-bottom: 15px; align-items: flex-start; scroll-snap-type: x mandatory; /* Scorrimento a scatti per mobile */ }
+        .column { background-color: var(--board-bg); border-radius: 8px; min-width: 300px; max-width: 300px; padding: 10px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 220px); scroll-snap-align: start; }
+        .column h3 { margin: 0; font-size: 16px; color: var(--text-main); border-bottom: 2px solid #dfe1e6; padding-bottom: 8px; }
+        .drop-zone { flex-grow: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 80px; padding-bottom: 20px; }
+        
+        /* Schede */
+        .card { background-color: var(--card-bg); padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(9,30,66,0.25); position: relative; border-left: 5px solid var(--bg-color); user-select: none; }
+        .sortable-ghost { opacity: 0.3; background-color: #f4f5f7; border: 2px dashed #005c91; }
+        .sortable-drag { box-shadow: 0 10px 20px rgba(0,0,0,0.3); }
+
+        .card-title { font-weight: bold; font-size: 15px; color: var(--text-main); padding-right: 25px; margin-bottom: 8px;}
+        .card-edit-icon { position: absolute; top: 10px; right: 10px; font-size: 18px; color: #888; cursor: pointer; padding: 5px; }
+        .card-date { font-size: 13px; color: #c92a2a; font-weight: bold; margin-bottom: 8px; }
+        .card-notes { font-size: 13px; color: var(--text-sub); background-color: #f4f5f7; padding: 10px; border-radius: 6px; border: 1px solid #dfe1e6; white-space: pre-wrap; word-wrap: break-word; max-height: 150px; overflow-y: auto; }
+
+        /* --- MODALE --- */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: flex-end; /* Su mobile spunta dal basso */ z-index: 1000; }
+        .modal-overlay.open { display: flex; }
+        .modal-content { background: white; padding: 25px; border-radius: 15px 15px 0 0; width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; box-sizing: border-box; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; padding-bottom: 15px; margin-bottom: 20px;}
+        .close-modal { font-size: 28px; background: none; border: none; cursor: pointer; color: #333; }
+        .form-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 15px; }
+        .form-group label { font-size: 14px; font-weight: bold; color: var(--text-sub); }
+        .modal-body textarea { resize: vertical; min-height: 120px; }
+        .modal-footer { margin-top: 25px; display: flex; flex-wrap: wrap; gap: 10px; }
+        .modal-footer button { flex-grow: 1; } /* Pulsanti larghi su mobile */
+
+        /* --- OTTIMIZZAZIONI MOBILE (IPHONE) --- */
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            #sidebar { width: 100%; height: auto; max-height: 35vh; padding: 15px; box-sizing: border-box; border-bottom: 2px solid #0043a6; }
+            #main-area { padding: 10px; }
+            header { margin-bottom: 10px; }
+            .header-top { flex-direction: column; align-items: flex-start; }
+            .control-panel { flex-direction: column; align-items: stretch; padding: 10px; gap: 10px; }
+            .control-panel input, .control-panel button { width: 100% !important; box-sizing: border-box; }
+            
+            /* Le colonne occupano quasi tutto lo schermo su iPhone, scorri lateralmente per vederle */
+            .column { min-width: 85vw; max-width: 85vw; max-height: calc(100vh - 40vh); } 
+            
+            .modal-content { border-radius: 20px 20px 0 0; padding: 20px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="sidebar">
+        <h2 style="display:flex; justify-content:space-between; align-items:center;">
+            Clienti
+            <button class="btn-new-client" style="margin:0; padding:5px 10px;" onclick="createNewClient()">+</button>
+        </h2>
+        <ul id="clientList"></ul>
+    </div>
+
+    <div id="main-area">
+        <div id="empty-state">
+            <div style="font-size: 40px;">📱</div>
+            <div>Seleziona o crea un cliente</div>
+        </div>
+
+        <div id="board-container">
+            <header>
+                <div class="header-top">
+                    <div>
+                        <h2 style="margin: 0; font-size: 18px;" id="clientNameDisplay">Cliente: </h2>
+                        <div style="font-size: 12px; opacity: 0.8; margin-top: 4px;">Tieni premuto per spostare. Tocca ✎ per modificare.</div>
+                    </div>
+                    <button class="btn-pdf" style="width:100%;" onclick="exportStructuredPDF()">📄 Genera Report PDF</button>
+                </div>
+                <div class="control-panel">
+                    <input type="text" id="taskTitle" placeholder="Titolo Commessa">
+                    <input type="date" id="taskDate" title="Scadenza">
+                    <input type="text" id="taskNotes" placeholder="Note (opzionale)">
+                    <button class="btn-add" onclick="addTask()">Aggiungi Commessa</button>
+                </div>
+            </header>
+
+            <div class="board-wrapper">
+                <div class="board" id="main-board">
+                    <div class="column"><h3>📥 Nuove Richieste</h3><div class="drop-zone" id="col-1"></div></div>
+                    <div class="column"><h3>🚀 Apertura (Setup)</h3><div class="drop-zone" id="col-2"></div></div>
+                    <div class="column"><h3>⚙️ In Lavorazione</h3><div class="drop-zone" id="col-3"></div></div>
+                    <div class="column"><h3>⏳ In Attesa Cliente</h3><div class="drop-zone" id="col-4"></div></div>
+                    <div class="column"><h3>🏁 In Chiusura</h3><div class="drop-zone" id="col-5"></div></div>
+                    <div class="column"><h3>💰 Da Fatturare</h3><div class="drop-zone" id="col-6"></div></div>
+                    <div class="column"><h3>✅ Archiviate</h3><div class="drop-zone" id="col-7"></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="editModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 style="margin:0;">Modifica Scheda</h3>
+                <button class="close-modal" onclick="closeEditModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editCardId">
+                <div class="form-group"><label>Titolo Commessa</label><input type="text" id="editTitle"></div>
+                <div class="form-group"><label>Data Scadenza</label><input type="date" id="editDate"></div>
+                <div class="form-group"><label>Note Complete</label><textarea id="editNotes"></textarea></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-add" onclick="saveEditedCard()">💾 Salva</button>
+                <button style="background: #888; color:white;" onclick="closeEditModal()">Annulla</button>
+                <button style="background: #eb5a46; color:white; width:100%; margin-top:10px;" onclick="deleteActiveCard()">🗑️ Elimina Scheda</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Logica Clienti e Dati (Invariata ma ottimizzata)
+        let clients = JSON.parse(localStorage.getItem('kanbanClients')) || [];
+        let activeClientId = null;
+
+        function renderClientList() {
+            const list = document.getElementById('clientList'); list.innerHTML = '';
+            clients.forEach(client => {
+                const li = document.createElement('li'); li.className = `client-item ${client.id === activeClientId ? 'active' : ''}`;
+                const nameSpan = document.createElement('span'); nameSpan.className = 'client-name'; nameSpan.innerText = client.name;
+                nameSpan.onclick = () => selectClient(client.id);
+                const delBtn = document.createElement('button'); delBtn.className = 'btn-del-client'; delBtn.innerHTML = '🗑️';
+                delBtn.onclick = (e) => { e.stopPropagation(); deleteClient(client.id, client.name); };
+                li.appendChild(nameSpan); li.appendChild(delBtn); list.appendChild(li);
+            });
+        }
+
+        function createNewClient() {
+            const name = prompt("Nome Cliente o Azienda:");
+            if (!name || name.trim() === "") return;
+            const newClient = { id: 'client_' + Date.now(), name: name.trim() };
+            clients.push(newClient); localStorage.setItem('kanbanClients', JSON.stringify(clients));
+            selectClient(newClient.id);
+        }
+
+        function deleteClient(id, name) {
+            if(confirm(`Eliminare il cliente "${name}" e le commesse?`)) {
+                clients = clients.filter(c => c.id !== id); localStorage.setItem('kanbanClients', JSON.stringify(clients));
+                localStorage.removeItem('kanbanBoard_' + id);
+                if (activeClientId === id) { activeClientId = null; document.getElementById('empty-state').style.display = 'flex'; document.getElementById('board-container').style.display = 'none'; }
+                renderClientList();
+            }
+        }
+
+        function selectClient(id) {
+            activeClientId = id; const client = clients.find(c => c.id === id);
+            document.getElementById('empty-state').style.display = 'none'; document.getElementById('board-container').style.display = 'flex';
+            document.getElementById('clientNameDisplay').innerText = `${client.name}`;
+            renderClientList(); loadBoard();
+        }
+
+        function formatDateHTML(dateString) { return dateString ? new Date(dateString).toLocaleDateString('it-IT') : ""; }
+
+        function createCardElement(id, title, date, notes) {
+            var newCard = document.createElement("div"); newCard.className = "card"; newCard.id = id;
+            var editIcon = document.createElement("span"); editIcon.className = "card-edit-icon"; editIcon.innerHTML = "&#9998;";
+            editIcon.addEventListener('click', () => openEditModal(id)); newCard.appendChild(editIcon);
+            let htmlContent = `<div class="card-title">${title}</div>`;
+            if(date) htmlContent += `<div class="card-date">⏰ ${formatDateHTML(date)}</div>`;
+            if(notes && notes.trim() !== "") htmlContent += `<div class="card-notes">${notes}</div>`;
+            newCard.insertAdjacentHTML('beforeend', htmlContent);
+            newCard.dataset.title = title; newCard.dataset.date = date || ""; newCard.dataset.notes = notes || "";
+            return newCard;
+        }
+
+        function addTask() {
+            if(!activeClientId) return;
+            var titleInput = document.getElementById("taskTitle"), dateInput = document.getElementById("taskDate"), notesInput = document.getElementById("taskNotes");
+            var title = titleInput.value.trim(), date = dateInput.value, notes = notesInput.value.trim();
+            if (title === "") return alert("Titolo obbligatorio!");
+            document.getElementById("col-1").appendChild(createCardElement("task-" + Date.now(), title, date, notes));
+            titleInput.value = ""; dateInput.value = ""; notesInput.value = ""; saveBoard();
+            
+            // Su mobile: nasconde la tastiera dopo l'invio
+            titleInput.blur(); notesInput.blur();
+        }
+
+        // Modale
+        const modal = document.getElementById('editModal');
+        function openEditModal(cardId) {
+            const card = document.getElementById(cardId);
+            document.getElementById('editCardId').value = cardId; document.getElementById('editTitle').value = card.dataset.title;
+            document.getElementById('editDate').value = card.dataset.date; document.getElementById('editNotes').value = card.dataset.notes;
+            modal.classList.add('open');
+        }
+        function closeEditModal() { modal.classList.remove('open'); }
+        
+        function saveEditedCard() {
+            const cardId = document.getElementById('editCardId').value, newTitle = document.getElementById('editTitle').value.trim();
+            const newDate = document.getElementById('editDate').value, newNotes = document.getElementById('editNotes').value.trim();
+            if (newTitle === "") return alert("Il titolo non può essere vuoto!");
+            const card = document.getElementById(cardId);
+            card.dataset.title = newTitle; card.dataset.date = newDate; card.dataset.notes = newNotes;
+            card.innerHTML = '';
+            var editIcon = document.createElement("span"); editIcon.className = "card-edit-icon"; editIcon.innerHTML = "&#9998;";
+            editIcon.addEventListener('click', () => openEditModal(cardId)); card.appendChild(editIcon);
+            let htmlContent = `<div class="card-title">${newTitle}</div>`;
+            if(newDate) htmlContent += `<div class="card-date">⏰ ${formatDateHTML(newDate)}</div>`;
+            if(newNotes !== "") htmlContent += `<div class="card-notes">${newNotes}</div>`;
+            card.insertAdjacentHTML('beforeend', htmlContent);
+            closeEditModal(); saveBoard();
+        }
+
+        function deleteActiveCard() { if(confirm("Eliminare questa scheda?")) { document.getElementById(document.getElementById('editCardId').value).remove(); closeEditModal(); saveBoard(); } }
+
+        function saveBoard() {
+            if(!activeClientId) return; var boardState = {};
+            for (var i = 1; i <= 7; i++) {
+                var colId = "col-" + i; var cards = document.getElementById(colId).querySelectorAll(".card"); var colData = [];
+                cards.forEach(card => colData.push({ id: card.id, title: card.dataset.title, date: card.dataset.date, notes: card.dataset.notes }));
+                boardState[colId] = colData;
+            }
+            localStorage.setItem('kanbanBoard_' + activeClientId, JSON.stringify(boardState));
+        }
+
+        function loadBoard() {
+            for(let i=1; i<=7; i++) document.getElementById("col-"+i).innerHTML = '';
+            if(!activeClientId) return; var savedState = localStorage.getItem('kanbanBoard_' + activeClientId);
+            if (savedState) {
+                var boardState = JSON.parse(savedState);
+                for (var colId in boardState) {
+                    var zone = document.getElementById(colId);
+                    boardState[colId].forEach(task => zone.appendChild(createCardElement(task.id, task.title, task.date, task.notes)));
+                }
+            }
+        }
+
+        // PDF
+        function exportStructuredPDF() {
+            if(!activeClientId) return;
+            const clientName = document.getElementById('clientNameDisplay').innerText;
+            const today = new Date().toLocaleDateString('it-IT');
+            let htmlContent = `<div style="padding: 20px; font-family: sans-serif; color: #333; background-color: #fff;"><div style="border-bottom: 2px solid #005c91; padding-bottom: 10px; margin-bottom: 20px;"><h1 style="color: #005c91; margin: 0; font-size: 24px;">Report Lavori</h1><h2 style="margin: 5px 0; font-size: 16px;">${clientName}</h2><p style="margin: 0; color: #666; font-size: 12px;">Data: ${today}</p></div>`;
+            const columns = [ { id: 'col-1', name: '📥 Nuove Richieste' }, { id: 'col-2', name: '🚀 Apertura' }, { id: 'col-3', name: '⚙️ In Lavorazione' }, { id: 'col-4', name: '⏳ In Attesa' }, { id: 'col-5', name: '🏁 In Chiusura' }, { id: 'col-6', name: '💰 Da Fatturare' }, { id: 'col-7', name: '✅ Archiviate' } ];
+            let hasTasks = false;
+            columns.forEach(col => {
+                const cards = document.getElementById(col.id).querySelectorAll('.card');
+                if (cards.length > 0) {
+                    hasTasks = true;
+                    htmlContent += `<div style="margin-bottom: 20px; page-break-inside: avoid;"><h3 style="background-color: #f4f5f7; border-left: 4px solid #0079bf; padding: 6px 10px; margin: 0 0 8px 0; font-size: 14px;">${col.name} (${cards.length})</h3><table style="width: 100%; border-collapse: collapse; font-size: 12px;"><tbody>`;
+                    cards.forEach(card => {
+                        const title = card.dataset.title, date = card.dataset.date ? new Date(card.dataset.date).toLocaleDateString('it-IT') : '-', notes = card.dataset.notes ? card.dataset.notes.replace(/\n/g, '<br>') : '-';
+                        htmlContent += `<tr style="border-bottom: 1px solid #eee;"><td style="padding: 8px; vertical-align: top; width: 40%;"><strong>${title}</strong><br><span style="color: #c92a2a; font-size:10px;">Scad: ${date}</span></td><td style="padding: 8px; vertical-align: top; width: 60%; color: #5e6c84;">${notes}</td></tr>`;
+                    });
+                    htmlContent += `</tbody></table></div>`;
+                }
+            });
+            if (!hasTasks) htmlContent += `<p style="text-align:center; color:#888;">Nessuna commessa.</p>`;
+            htmlContent += `</div>`;
+            var opt = { margin: 0.3, filename: `Report_${clientName.replace(/\s+/g, '_')}.pdf`, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2 }, jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' } };
+            html2pdf().set(opt).from(htmlContent).save();
+        }
+
+        window.onload = () => {
+            // DRAG & DROP OTTIMIZZATO PER IPHONE
+            document.querySelectorAll('.drop-zone').forEach(zone => {
+                new Sortable(zone, {
+                    group: 'shared',
+                    animation: 150,
+                    delay: 200, // IMPORTANTE PER MOBILE: Ritardo di 200ms
+                    delayOnTouchOnly: true, // Applica il ritardo solo sugli schermi touch
+                    touchStartThreshold: 3, // Evita che si attivi se il dito scivola di poco
+                    ghostClass: 'sortable-ghost',
+                    dragClass: 'sortable-drag',
+                    onEnd: function () { saveBoard(); }
+                });
+            });
+
+            renderClientList();
+            if(clients.length > 0) document.getElementById('empty-state').style.display = 'flex';
+        };
+    </script>
+</body>
+</html>
